@@ -66,6 +66,8 @@ d'entraînement à 1.000 pour toutes les configurations montre un property atten
 un petit jeu de données facile (Wine), mais l'écart avec la validation croisée reste faible : pas de
 signe de sur-apprentissage préoccupant.
 
+[CAPTURE:tp-mlflow-compare.png|Interface MLflow — expérience "vins-classification" : les 9 runs réels tracés]
+
 **Livrable 3 — registre** :
 ```
 $ python src/enregistrer.py
@@ -102,6 +104,10 @@ $ curl -X POST http://localhost:8001/predict -H "Content-Type: application/json"
 {"prediction":0,"confiance":0.94,"version_modele":"1"}
 ```
 (ce vin est le premier du jeu Wine, classe 0 attendue — confirmé.)
+
+[CAPTURE:tp-mlops-swagger.png|Documentation Swagger de l'API de classification (http://localhost:8001/docs)]
+
+[CAPTURE:tp-mlops-terminal.png|Terminal réel : prédiction curl + détection de dérive (lot normal et lot dérivé) + porte de qualité]
 
 **Livrable 3 — supervision (conteneur réellement arrêté puis redémarré)** :
 ```
