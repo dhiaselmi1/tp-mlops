@@ -1,5 +1,6 @@
 # Versions figées : l'API servira le modèle avec EXACTEMENT les mêmes bibliothèques
 scikit-learn==1.5.2      # modèle RandomForest
+sqlalchemy==2.0.36       # requis par le backend MLflow (SQLite) ; fige la version pour la CI
 pandas==2.2.3            # manipulation des données
 numpy==1.26.4
 scipy==1.14.1            # test de Kolmogorov-Smirnov (partie 4)
