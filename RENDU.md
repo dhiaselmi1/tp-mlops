@@ -2,6 +2,8 @@
 
 Projet fil rouge : classifieur de vins (jeu Wine, 178 vins, 13 mesures chimiques, 3 cépages).
 
+**Dépôt GitHub :** https://github.com/dhiaselmi1/tp-mlops
+
 ## Partie 1 — Données versionnées et pipeline reproductible
 
 **Livrable 1** : `dvc.yaml`, `dvc.lock`, `params.yaml`, `src/preparer.py`, `src/valider.py` (dans le dépôt).
