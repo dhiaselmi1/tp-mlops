@@ -85,7 +85,7 @@ manquantes injectées aléatoirement sur `alcohol` — ne fait pas partie du pip
    neuf sont ex æquo à `cv_mean = 0,9862` ; conformément à la règle « à performance égale, choisir le
    modèle le plus simple », `src/entrainer.py` retient automatiquement la plus légère d'entre elles.
 
-[CAPTURE:tp-mlflow-compare.png|Interface MLflow — expérience "vins-classification" : les 9 runs réels tracés, colonnes n_estimators/max_depth/acc_train/acc_test/cv_mean, triés par cv_mean]
+[CAPTURE:mlops-02-comparaison.png|Interface MLflow — expérience "vins-classification" : les 9 runs réels, colonnes n_estimators/max_depth/acc_train/acc_test/cv_mean, triés par cv_mean]
 
 **Livrable 3 — registre** :
 ```
@@ -97,6 +97,8 @@ Rechargé depuis le registre : PyFuncModel
 ```
 Interface MLflow vérifiée : `mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000` répond
 HTTP 200 sur `http://localhost:5000`.
+
+[CAPTURE:mlops-02-registre.png|Interface MLflow — page Models > classifieur-vins : version 1, alias @champion]
 
 **Réponse à la question 4** : pour revenir à une version précédente en cas de problème en
 production, il suffit de déplacer l'alias :
@@ -195,19 +197,27 @@ Avant ces exécutions, le pipeline ne pouvait pas tourner en CI : `dvc repro` é
 (`pathspec==0.12.1` ajouté, branche renommée en `main`, `metriques_champion.json` mis à jour avec
 les vraies métriques du modèle en production) :
 
-1. **Run accepté** — [52167454720](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167454720)
-   (capture 5a) : les deux jobs `entrainer-evaluer` et `livrer` passent au vert.
-2. **Run refusé** — [52167850634](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167850634)
-   (capture 5b) : `params.yaml` poussé avec `max_depth: [1]` (méthode de l'énoncé, grille
-   volontairement appauvrie). Log de l'étape « Porte de qualité » :
+1. **Run accepté** — [52167454720](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167454720) :
+   les deux jobs `entrainer-evaluer` et `livrer` passent au vert.
+
+[CAPTURE:mlops-05-run-vert.png|GitHub Actions — run 52167454720 : jobs entrainer-evaluer et livrer tous deux verts]
+
+2. **Run refusé** — [52167850634](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167850634) :
+   `params.yaml` poussé avec `max_depth: [1]` (méthode de l'énoncé, grille volontairement appauvrie).
+   Log de l'étape « Porte de qualité » :
    ```
    cv_mean nouveau = 0.972 | champion = 0.986
    REFUS : moins bon que le champion, il reste en production
    ##[error]Process completed with exit code 1.
    ```
    Le job `entrainer-evaluer` échoue et le job `livrer` est ignoré (`needs: entrainer-evaluer`).
-3. **Retour au vert** — [52168021430](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52168021430)
-   (capture 5c) : `max_depth` remis à `[3, 6, 10]`, les deux jobs repassent au vert.
+
+[CAPTURE:mlops-05-run-refus.png|GitHub Actions — run 52167850634 : job entrainer-evaluer rouge, message REFUS dans le log « Porte de qualité », job livrer non exécuté]
+
+3. **Retour au vert** — [52168021430](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52168021430) :
+   `max_depth` remis à `[3, 6, 10]`, les deux jobs repassent au vert.
+
+[CAPTURE:mlops-05-retour-vert.png|GitHub Actions — run 52168021430 : retour au vert après restauration de max_depth]
 
 Avec l'ancien champion (`cv_mean = 0.972`, valeur d'exemple de l'énoncé), `max_depth: [1]` seul
 n'aurait pas suffi à provoquer un refus : la porte de qualité aurait comparé un modèle à peu près
@@ -250,3 +260,394 @@ faisait échouer les cinq exécutions planifiées de `ct.yml` (code 255) avant c
 figer `pathspec==0.12.1` pour que le pipeline tourne réellement en CI. C'est un cas réel de ce que
 rappelle le cours : « figer les versions » n'est pas qu'une bonne pratique abstraite, c'est ce qui
 permet ici de rendre le pipeline reproductible malgré des dépendances transitives cassées en amont.
+
+## Annexe — fichiers de configuration
+
+### `dvc.yaml`
+```
+# dvc.yaml — le pipeline reproductible du TP (dvc repro)
+stages:
+  preparer:
+    cmd: python src/preparer.py
+    deps: [src/preparer.py]
+    outs: [data/vins.csv]             # désormais produit (et versionné) par cette étape
+  valider:
+    cmd: python src/valider.py data/vins.csv
+    deps: [src/valider.py, data/vins.csv]
+  entrainer:
+    cmd: python src/entrainer.py
+    deps: [src/entrainer.py, data/vins.csv]
+    params: [entrainement]            # section de params.yaml
+    outs: [modeles/modele_final.pkl]
+    metrics:
+      - metriques.json:
+          cache: false                # petit fichier lisible, versionné par Git
+```
+
+### `params.yaml`
+```
+# params.yaml — hyperparamètres suivis par DVC et loggés dans MLflow
+entrainement:
+  n_estimators: [50, 100, 200]
+  max_depth: [3, 6, 10]
+  test_size: 0.2
+  seed: 42
+```
+
+### `.github/workflows/ct.yml`
+```
+# .github/workflows/ct.yml — CI/CD/CT du modèle de classification des vins
+name: CI-CD-CT modele vins
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "api/**", "params.yaml", "dvc.yaml"]   # CI : le code ou les paramètres changent
+  schedule:
+    - cron: "0 3 * * 1"                                        # CT planifié : chaque lundi à 3 h (UTC)
+  workflow_dispatch:                                           # CT manuel (bouton Run workflow)
+  repository_dispatch:
+    types: [derive-detectee]                                   # CT déclenché par le monitoring (partie 4)
+
+jobs:
+  entrainer-evaluer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Pipeline de données et entraînement (préparer, valider, entraîner)
+        run: dvc repro                                         # s'arrête si la validation échoue
+      - name: Porte de qualité
+        run: python src/evaluer.py                             # échoue si le modèle n'est pas assez bon
+      - name: Tests de l'API avec le nouveau modèle
+        run: pytest tests/ -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modele
+          path: |
+            modeles/modele_final.pkl
+            metriques.json
+
+  livrer:
+    needs: entrainer-evaluer                                   # seulement si la porte est franchie
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: modele
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: api/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/api-modele-ml:${{ github.sha }}
+      # Déploiement canary : voir la partie DevOps (Kubernetes, kubectl set image)
+```
+
+### `api/Dockerfile`
+```
+# Image de l'API : modèle + code + bibliothèques figées (TP 5 du cours, adapté à l'arborescence)
+FROM python:3.11-slim
+WORKDIR /app
+# 1) Dépendances d'abord : couche mise en cache tant que la liste ne change pas
+COPY api/requirements-api.txt .
+RUN pip install --no-cache-dir -r requirements-api.txt
+# 2) Le modèle entraîné et le code de l'API
+COPY modeles/modele_final.pkl api/main.py ./
+# 3) Exécution sans privilèges
+RUN useradd --create-home appuser
+USER appuser
+ENV MODEL_PATH=modele_final.pkl MODEL_VERSION=1
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+### `api/main.py`
+```
+"""API de classification des vins (TP 5 du cours, complétée)."""
+import logging
+import os
+
+import joblib
+import pandas as pd
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+# Ordre des 13 mesures, identique à celui de l'entraînement (noms des colonnes de data/vins.csv)
+FEATURES = ["alcohol", "malic_acid", "ash", "alcalinity_of_ash", "magnesium", "total_phenols",
+            "flavanoids", "nonflavanoid_phenols", "proanthocyanins", "color_intensity", "hue",
+            "od280/od315_of_diluted_wines", "proline"]
+
+VERSION_MODELE = os.getenv("MODEL_VERSION", "1")
+app = FastAPI(title="API de classification - TP MLOps", version="1.0.0")
+modele = joblib.load(os.getenv("MODEL_PATH", "modele_final.pkl"))   # chargé UNE fois, au démarrage
+journal = logging.getLogger("uvicorn.error")
+
+
+class Entree(BaseModel):
+    """Corps de la requête : exactement 13 nombres (sinon FastAPI répond 422)."""
+
+    features: list[float] = Field(min_length=13, max_length=13)
+
+
+@app.post("/predict")
+def predict(entree: Entree):
+    donnees = pd.DataFrame([entree.features], columns=FEATURES)   # mêmes noms qu'à l'entraînement
+    probabilites = modele.predict_proba(donnees)[0]
+    reponse = {"prediction": int(probabilites.argmax()),           # classe 0, 1 ou 2
+               "confiance": round(float(probabilites.max()), 3),   # probabilité de cette classe
+               "version_modele": VERSION_MODELE}
+    journal.info("prediction %s entree=%s", reponse, entree.features)   # matière pour le monitoring
+    return reponse
+
+
+@app.get("/health")
+def health():
+    """Sonde de santé : Docker, Kubernetes et le script de supervision l'interrogent."""
+    return {"status": "ok"}
+```
+
+### `src/preparer.py`
+```
+"""Étape 1 du pipeline : produire le jeu de données de référence data/vins.csv."""
+from pathlib import Path
+
+from sklearn.datasets import load_wine
+
+Path("data").mkdir(exist_ok=True)
+vins = load_wine(as_frame=True).frame        # 178 vins, 13 mesures chimiques + la classe (0, 1, 2)
+vins = vins.rename(columns={"target": "classe"})
+vins.to_csv("data/vins.csv", index=False, lineterminator="\n")  # hash identique sur Windows et Linux
+print(f"{len(vins)} lignes, {vins.shape[1]} colonnes écrites dans data/vins.csv")
+```
+
+### `src/valider.py`
+```
+"""Étape 2 : contrôle de qualité des données (séance 10). Arrête le pipeline si le lot est suspect."""
+import sys
+
+import pandas as pd
+
+COLONNES_ATTENDUES = 14            # 13 features + la classe
+SEUIL_NULLS = 0.05                 # au plus 5 % de valeurs manquantes par colonne
+MIN_LIGNES = 150
+
+
+def valider(chemin: str) -> list[str]:
+    """Renvoie la liste des problèmes trouvés (vide si tout va bien)."""
+    df = pd.read_csv(chemin)
+    problemes = []
+    if df.shape[1] != COLONNES_ATTENDUES:
+        problemes.append(f"{df.shape[1]} colonnes au lieu de {COLONNES_ATTENDUES}")
+    if len(df) < MIN_LIGNES:
+        problemes.append(f"lot trop petit : {len(df)} lignes")
+    taux = df.isna().mean()
+    for col, t in taux[taux > SEUIL_NULLS].items():
+        problemes.append(f"{col} : {t:.0%} de valeurs manquantes")
+    if (df.drop(columns="classe") < 0).any().any():
+        problemes.append("valeurs négatives impossibles pour des mesures chimiques")
+    if not set(df["classe"].dropna().unique()) <= {0, 1, 2}:
+        problemes.append("classe inconnue")
+    return problemes
+
+
+if __name__ == "__main__":
+    erreurs = valider(sys.argv[1] if len(sys.argv) > 1 else "data/vins.csv")
+    for e in erreurs:
+        print("ERREUR QUALITÉ :", e)
+    sys.exit(1 if erreurs else 0)     # code 1 = échec : DVC et la CI s'arrêtent ici
+```
+
+### `src/entrainer.py`
+```
+"""Étape 3 : entraîner 9 variantes, tout tracer dans MLflow, sauvegarder la meilleure (TP 4 du cours)."""
+import hashlib
+import itertools
+import json
+from pathlib import Path
+
+import joblib
+import mlflow
+import mlflow.sklearn
+import pandas as pd
+import yaml
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import cross_val_score, train_test_split
+
+P = yaml.safe_load(open("params.yaml"))["entrainement"]
+mlflow.set_tracking_uri("sqlite:///mlflow.db")     # base SQL : indispensable pour le registre
+mlflow.set_experiment("vins-classification")
+
+vins = pd.read_csv("data/vins.csv")
+empreinte = hashlib.md5(open("data/vins.csv", "rb").read()).hexdigest()   # version des données
+X, y = vins.drop(columns="classe"), vins["classe"]
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=P["test_size"],
+                                           random_state=P["seed"], stratify=y)
+
+resultats = []
+for n, d in itertools.product(P["n_estimators"], P["max_depth"]):   # 3 x 3 = 9 runs
+    with mlflow.start_run(run_name=f"rf-{n}-{d}") as run:
+        mlflow.set_tag("donnees_md5", empreinte)
+        mlflow.log_params({"n_estimators": n, "max_depth": d, "seed": P["seed"]})
+        modele = RandomForestClassifier(n_estimators=n, max_depth=d, random_state=P["seed"])
+        cv = cross_val_score(modele, X_tr, y_tr, cv=5).mean()      # robuste sur un petit jeu
+        modele.fit(X_tr, y_tr)
+        metriques = {"acc_train": modele.score(X_tr, y_tr),
+                     "acc_test": modele.score(X_te, y_te),
+                     "cv_mean": cv}
+        mlflow.log_metrics(metriques)
+        mlflow.sklearn.log_model(modele, "modele", input_example=X_te.head(2))
+        resultats.append((cv, -n, run.info.run_id, modele, metriques, n, d))
+
+# Meilleur : plus grande moyenne de validation croisée ; à égalité, la forêt la plus petite
+cv, _, run_id, modele, metriques, n, d = max(resultats, key=lambda r: (r[0], r[1]))
+Path("modeles").mkdir(exist_ok=True)
+joblib.dump(modele, "modeles/modele_final.pkl")
+Path("modeles/run_id.txt").write_text(run_id)
+json.dump(metriques, open("metriques.json", "w"), indent=2)
+print(f"Meilleur run : n_estimators={n}, max_depth={d}, accuracy test={metriques['acc_test']:.3f}")
+```
+
+### `src/evaluer.py`
+```
+"""Porte de qualité (séance 14) : le nouveau modèle doit dépasser un seuil absolu ET égaler le champion."""
+import json
+import sys
+
+SEUIL_ABSOLU = 0.90
+nouveau = json.load(open("metriques.json"))                    # produit par src/entrainer.py
+champion = json.load(open("metriques_champion.json"))          # métriques du modèle en production
+print(f"cv_mean nouveau = {nouveau['cv_mean']:.3f} | champion = {champion['cv_mean']:.3f}")
+if nouveau["cv_mean"] < SEUIL_ABSOLU:
+    sys.exit(f"REFUS : {nouveau['cv_mean']:.3f} < seuil absolu {SEUIL_ABSOLU}")
+if nouveau["cv_mean"] < champion["cv_mean"] - 0.005:             # tolérance au bruit de mesure
+    sys.exit("REFUS : moins bon que le champion, il reste en production")
+print("ACCEPTÉ : le nouveau modèle peut être déployé")
+```
+
+### `src/enregistrer.py`
+```
+"""Enregistre le meilleur run dans le registre et lui donne l'alias « champion »."""
+from pathlib import Path
+
+import mlflow
+from mlflow import MlflowClient
+
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+run_id = Path("modeles/run_id.txt").read_text().strip()
+version = mlflow.register_model(f"runs:/{run_id}/modele", "classifieur-vins")   # crée la version N
+client = MlflowClient()
+client.set_registered_model_alias("classifieur-vins", "champion", version.version)
+client.update_model_version("classifieur-vins", version.version,
+                             description="RandomForest choisi par validation croisée (TP MLOps, partie 2)")
+print(f"classifieur-vins v{version.version} -> alias @champion")
+
+# Vérification : on recharge le modèle PAR SON ALIAS, comme le fera l'API
+modele = mlflow.pyfunc.load_model("models:/classifieur-vins@champion")
+print("Rechargé depuis le registre :", type(modele).__name__)
+```
+
+### `src/superviser.py`
+```
+"""Supervision de disponibilité (étape 4 du TP 5) : /health toutes les 10 s, alerte si le code n'est pas 200."""
+import time
+import urllib.error
+import urllib.request
+
+URL = "http://localhost:8000/health"
+INTERVALLE = 10          # secondes
+echecs = 0
+while True:
+    try:
+        with urllib.request.urlopen(URL, timeout=3) as reponse:
+            code = reponse.status
+    except (urllib.error.URLError, TimeoutError):
+        code = None      # API injoignable (conteneur arrêté, réseau...)
+    heure = time.strftime("%H:%M:%S")
+    if code == 200:
+        if echecs:
+            print(heure, f"RÉTABLI après {echecs} échec(s)")
+        echecs = 0
+        print(heure, "OK")
+    else:
+        echecs += 1
+        print(heure, f"ALERTE : /health a répondu {code} (échec n° {echecs})")
+    time.sleep(INTERVALLE)
+```
+
+### `src/surveiller.py`
+```
+"""Compare un lot de production à la référence : PSI et test de Kolmogorov-Smirnov par feature."""
+import sys
+
+import numpy as np
+import pandas as pd
+from scipy.stats import ks_2samp
+
+SEUIL_PSI = 0.25        # > 0,25 : dérive importante (séance 13)
+SEUIL_P = 0.01          # p-value du test KS
+
+
+def psi(reference, production, classes=10):
+    """Population Stability Index ; classes bâties sur les quantiles de la référence."""
+    bornes = np.unique(np.quantile(reference, np.linspace(0, 1, classes + 1)))
+    bornes[0], bornes[-1] = -np.inf, np.inf
+    p_ref = np.histogram(reference, bornes)[0] / len(reference)
+    p_prod = np.histogram(production, bornes)[0] / len(production)
+    p_ref, p_prod = np.clip(p_ref, 1e-4, None), np.clip(p_prod, 1e-4, None)   # évite ln(0)
+    return float(np.sum((p_prod - p_ref) * np.log(p_prod / p_ref)))
+
+
+def rapport(chemin_prod: str) -> pd.DataFrame:
+    ref = pd.read_csv("data/vins.csv").drop(columns="classe")
+    prod = pd.read_csv(chemin_prod)
+    lignes = []
+    for col in ref.columns:
+        stat, p = ks_2samp(ref[col], prod[col])
+        lignes.append({"feature": col, "psi": round(psi(ref[col], prod[col]), 3),
+                        "ks": round(stat, 3), "p_value": p})
+    df = pd.DataFrame(lignes).sort_values("psi", ascending=False)
+    df["derive"] = (df["psi"] > SEUIL_PSI) | (df["p_value"] < SEUIL_P)
+    return df
+
+
+if __name__ == "__main__":
+    r = rapport(sys.argv[1])
+    print(r.head(6).to_string(index=False, formatters={"p_value": "{:.1e}".format}))
+    derivees = r.loc[r["derive"], "feature"].tolist()
+    if derivees:
+        print(f"ALERTE : dérive détectée sur {derivees} -> déclencher le ré-entraînement")
+        sys.exit(2)                    # code dédié : le pipeline CT sait qu'il faut ré-entraîner
+    print("Aucune dérive significative.")
+```
+
+### `src/simuler_production.py`
+```
+"""Fabrique un lot de « production » à partir du jeu de test, avec une dérive volontaire."""
+import numpy as np
+import pandas as pd
+
+rng = np.random.default_rng(0)
+vins = pd.read_csv("data/vins.csv").drop(columns="classe")
+normal = vins.sample(120, random_state=1)                      # production sans dérive
+derive = vins.sample(120, random_state=2).copy()
+derive["alcohol"] += 1.2                                       # vins plus alcoolisés (millésime chaud)
+derive["color_intensity"] *= 1.5                               # nouvelle méthode de vinification
+derive["proline"] += rng.normal(0, 30, len(derive))            # bruit de mesure d'un nouveau capteur
+normal.to_csv("data/production_normale.csv", index=False)
+derive.to_csv("data/production_derive.csv", index=False)
+print("Lots écrits : production_normale.csv, production_derive.csv")
+```
+
