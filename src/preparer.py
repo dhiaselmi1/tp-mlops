@@ -6,5 +6,5 @@ from sklearn.datasets import load_wine
 Path("data").mkdir(exist_ok=True)
 vins = load_wine(as_frame=True).frame        # 178 vins, 13 mesures chimiques + la classe (0, 1, 2)
 vins = vins.rename(columns={"target": "classe"})
-vins.to_csv("data/vins.csv", index=False)
+vins.to_csv("data/vins.csv", index=False, lineterminator="\n")  # hash identique sur Windows et Linux
 print(f"{len(vins)} lignes, {vins.shape[1]} colonnes écrites dans data/vins.csv")

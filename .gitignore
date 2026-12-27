@@ -5,3 +5,4 @@ mlflow.db
 __pycache__/
 *.pyc
 .pytest_cache/
+.dvc/tmp/

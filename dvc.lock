@@ -5,20 +5,20 @@ stages:
     deps:
     - path: src/preparer.py
       hash: md5
-      md5: 7c45a1997f14883255fb89574ee2b535
-      size: 461
+      md5: 58998c73d725dd7e1ce76e01ade4d719
+      size: 521
     outs:
     - path: data/vins.csv
       hash: md5
-      md5: d170aaaaf3e11b40f4bc573f83142b9f
-      size: 12440
+      md5: 90b67706c3dbf0dfe7235bc08d17a773
+      size: 12261
   valider:
     cmd: python src/valider.py data/vins.csv
     deps:
     - path: data/vins.csv
       hash: md5
-      md5: d170aaaaf3e11b40f4bc573f83142b9f
-      size: 12440
+      md5: 90b67706c3dbf0dfe7235bc08d17a773
+      size: 12261
     - path: src/valider.py
       hash: md5
       md5: adddcc22dea05a1ce2e208d43c31eb5a
@@ -28,8 +28,8 @@ stages:
     deps:
     - path: data/vins.csv
       hash: md5
-      md5: d170aaaaf3e11b40f4bc573f83142b9f
-      size: 12440
+      md5: 90b67706c3dbf0dfe7235bc08d17a773
+      size: 12261
     - path: src/entrainer.py
       hash: md5
       md5: 73dc7a79a54a974b4980e1d211dc6197
