@@ -8,7 +8,7 @@ Projet fil rouge : classifieur de vins (jeu Wine, 178 vins, 13 mesures chimiques
 
 **Livrable 1** : `dvc.yaml`, `dvc.lock`, `params.yaml`, `src/preparer.py`, `src/valider.py` (dans le dépôt).
 
-**Livrable 2 — `dvc repro` et validation bloquante** :
+**Livrable 2 — `dvc repro` et validation bloquante** (capture 1, terminal réel, voir ci-dessous) :
 ```
 $ python src/preparer.py
 178 lignes, 14 colonnes écrites dans data/vins.csv
@@ -16,15 +16,25 @@ $ python src/preparer.py
 $ python src/valider.py data/vins.csv
 (aucune sortie)            code sortie: 0
 
-$ python src/valider.py data/corrompu.csv     # 17 % de valeurs manquantes injectées sur 'alcohol'
-ERREUR QUALITÉ : alcohol : 17% de valeurs manquantes
+$ python src/valider.py data/corrompu.csv     # ~19 % de valeurs manquantes injectées sur 'alcohol'
+ERREUR QUALITÉ : alcohol : 19% de valeurs manquantes
 code sortie: 1
 
-$ dvc repro
-Running stage 'preparer' ... Running stage 'valider' ... Running stage 'entrainer' ...
+$ dvc repro -f
+Running stage 'preparer':
+> python src/preparer.py
+178 lignes, 14 colonnes écrites dans data/vins.csv
+
+Running stage 'valider':
+> python src/valider.py data/vins.csv
+
+Running stage 'entrainer':
+> python src/entrainer.py
 Meilleur run : n_estimators=50, max_depth=3, accuracy test=1.000
-Updating lock file 'dvc.lock'
+Use `dvc push` to send your updates to remote storage.
 ```
+(`data/corrompu.csv` : fixture de démonstration, dérivée de `data/vins.csv` avec des valeurs
+manquantes injectées aléatoirement sur `alcohol` — ne fait pas partie du pipeline DVC.)
 
 **Livrable 3 — Réponses aux questions**
 
@@ -56,19 +66,26 @@ Updating lock file 'dvc.lock'
 | rf-100-3  | 100 | 3  | 1.000 | 1.000 | 0.9862 |
 | rf-50-10  | 50  | 10 | 1.000 | 1.000 | 0.9862 |
 | rf-50-6   | 50  | 6  | 1.000 | 1.000 | 0.9862 |
-| **rf-50-3** | **50** | **3** | **1.000** | **1.000** | **0.9862** |
+| rf-50-3 (retenu) | 50 | 3 | 1.000 | 1.000 | 0.9862 |
 | rf-200-3  | 200 | 3  | 1.000 | 1.000 | 0.9791 |
 
-**Livrable 2 — choix justifié** : huit configurations sur neuf sont à égalité stricte sur la
-validation croisée (0,9862) — le jeu Wine est suffisamment séparable pour que la profondeur et le
-nombre d'arbres n'aient quasiment plus d'effet au-delà d'un seuil bas. Conformément à la règle
-« à performance égale, choisir le modèle le plus simple », `src/entrainer.py` retient automatiquement
-la forêt la plus légère parmi les ex-aequo : **n_estimators = 50, max_depth = 3**. L'accuracy
-d'entraînement à 1.000 pour toutes les configurations montre un property attendu de RandomForest sur
-un petit jeu de données facile (Wine), mais l'écart avec la validation croisée reste faible : pas de
-signe de sur-apprentissage préoccupant.
+**Livrable 2 — Réponses aux questions**
 
-[CAPTURE:tp-mlflow-compare.png|Interface MLflow — expérience "vins-classification" : les 9 runs réels tracés]
+1. Le jeu de test contient 36 vins (20 % de 178, arrondi). Avec un échantillon aussi petit, le pas
+   d'accuracy possible est de 1/36 ≈ 0,028 : deux modèles qui ne se trompent que sur des vins
+   différents, ou qui ne se trompent pas du tout, obtiennent exactement la même accuracy. Ici, les 9
+   runs atteignent tous `acc_test = 1.000` : sur ce split précis, aucune configuration ne se trompe,
+   ce qui explique l'identité parfaite des scores plutôt qu'une coïncidence suspecte.
+2. `acc_train = 1.000` pour les 9 runs, contre une validation croisée (`cv_mean`) comprise entre
+   0,9791 et 0,9862. L'écart entre apprentissage et validation est donc faible (≈ 1 à 2 points), ce
+   qui n'est pas le signe d'un sur-apprentissage préoccupant pour ce jeu de données : le Wine dataset
+   est petit et linéairement très séparable, et une forêt aléatoire mémorise facilement
+   l'entraînement sans que cela dégrade la généralisation mesurée par la validation croisée.
+3. Configuration retenue : **rf-50-3** (`n_estimators = 50, max_depth = 3`). Huit configurations sur
+   neuf sont ex æquo à `cv_mean = 0,9862` ; conformément à la règle « à performance égale, choisir le
+   modèle le plus simple », `src/entrainer.py` retient automatiquement la plus légère d'entre elles.
+
+[CAPTURE:tp-mlflow-compare.png|Interface MLflow — expérience "vins-classification" : les 9 runs réels tracés, colonnes n_estimators/max_depth/acc_train/acc_test/cv_mean, triés par cv_mean]
 
 **Livrable 3 — registre** :
 ```
@@ -124,10 +141,10 @@ $ curl -X POST http://localhost:8001/predict -H "Content-Type: application/json"
 
 **Réponses aux questions**
 
-1. L'image pèse environ 500 Mo principalement en raison des bibliothèques scientifiques
-   (numpy, scipy, scikit-learn, pandas : plusieurs centaines de Mo au total) et de l'image Python
-   de base, alors que le modèle sérialisé (une forêt de 50 arbres de profondeur 3) ne pèse que
-   quelques centaines de Ko.
+1. `docker images api-vins:1.0` indique **751 Mo** réels, principalement à cause des bibliothèques
+   scientifiques (numpy, scipy, scikit-learn, pandas : plusieurs centaines de Mo au total) et de
+   l'image Python de base, alors que le modèle sérialisé (une forêt de 50 arbres de profondeur 3,
+   `modeles/modele_final.pkl`) ne pèse que **73 Ko**.
 2. Si l'image est reconstruite avec une version de scikit-learn différente de celle utilisée à
    l'entraînement (1.5.2), le chargement émet un `InconsistentVersionWarning`, et selon les
    changements internes entre versions, le modèle peut refuser de se charger ou donner des
@@ -170,30 +187,42 @@ code sortie: 2
 
 **Livrable 1** : `.github/workflows/ct.yml`, `src/evaluer.py`, `metriques_champion.json` (dans le dépôt).
 
-**Livrable 2 — exécution réussie et exécution refusée (reproduites localement, logique identique à
-la CI)** :
-```
-$ python src/evaluer.py          # modèle courant (cv_mean 0.986) vs champion (cv_mean 0.972)
-cv_mean nouveau = 0.986 | champion = 0.972
-ACCEPTÉ : le nouveau modèle peut être déployé
-code sortie: 0
+**Livrable 2 — trois exécutions réelles de `ct.yml` sur GitHub Actions**
 
-$ # params.yaml forcé à n_estimators=[5], max_depth=[1] pour dégrader volontairement le modèle
-$ python src/entrainer.py
-Meilleur run : n_estimators=5, max_depth=1, accuracy test=0.917
-$ python src/evaluer.py
-cv_mean nouveau = 0.768 | champion = 0.972
-REFUS : 0.768 < seuil absolu 0.9
-code sortie: 1
-```
-(le modèle de qualité a ensuite été immédiatement reconstruit avec les hyperparamètres d'origine.)
+Avant ces exécutions, le pipeline ne pouvait pas tourner en CI : `dvc repro` échouait
+(`ImportError: _DIR_MARK`, incompatibilité `dvc==3.56.0` / `pathspec`) et le workflow écoutait
+`main` alors que le dépôt était sur `master`, donc aucun push ne le déclenchait. Après correction
+(`pathspec==0.12.1` ajouté, branche renommée en `main`, `metriques_champion.json` mis à jour avec
+les vraies métriques du modèle en production) :
+
+1. **Run accepté** — [52167454720](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167454720)
+   (capture 5a) : les deux jobs `entrainer-evaluer` et `livrer` passent au vert.
+2. **Run refusé** — [52167850634](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52167850634)
+   (capture 5b) : `params.yaml` poussé avec `max_depth: [1]` (méthode de l'énoncé, grille
+   volontairement appauvrie). Log de l'étape « Porte de qualité » :
+   ```
+   cv_mean nouveau = 0.972 | champion = 0.986
+   REFUS : moins bon que le champion, il reste en production
+   ##[error]Process completed with exit code 1.
+   ```
+   Le job `entrainer-evaluer` échoue et le job `livrer` est ignoré (`needs: entrainer-evaluer`).
+3. **Retour au vert** — [52168021430](https://github.com/dhiaselmi1/tp-mlops/actions/runs/52168021430)
+   (capture 5c) : `max_depth` remis à `[3, 6, 10]`, les deux jobs repassent au vert.
+
+Avec l'ancien champion (`cv_mean = 0.972`, valeur d'exemple de l'énoncé), `max_depth: [1]` seul
+n'aurait pas suffi à provoquer un refus : la porte de qualité aurait comparé un modèle à peu près
+équivalent (0.972 ≈ 0.972) et aurait pu l'accepter. C'est précisément parce que
+`metriques_champion.json` a été corrigé à `cv_mean = 0.9862` (le vrai modèle en production, et non
+l'exemple de l'énoncé) que la dégradation à `0.972` est désormais correctement détectée et refusée
+(`0.972 < 0.986 − 0.005`).
 
 **Livrable 3 — Réponses aux questions**
 
-4. Avec `cv_mean = 0.955`, `src/evaluer.py` se termine avec un message de refus car
-   `0.955 < champion(0.972) - 0.005`. Le job `entrainer-evaluer` de `ct.yml` échoue (code de sortie
-   non nul), le job `livrer` ne s'exécute pas (`needs: entrainer-evaluer`), et le champion actuel
-   reste en production. GitHub Actions notifie l'auteur du commit par courriel.
+4. Avec `cv_mean = 0.972` (modèle dégradé via `max_depth: [1]`), `src/evaluer.py` se termine avec
+   un message de refus car `0.972 < champion(0.986) − 0.005`. Le job `entrainer-evaluer` de `ct.yml`
+   échoue (code de sortie non nul, voir run 52167850634), le job `livrer` ne s'exécute pas
+   (`needs: entrainer-evaluer`), et le champion actuel reste en production. GitHub Actions notifie
+   l'auteur du commit par courriel.
 5. Deux entraînements sur des données presque identiques produisent des scores qui fluctuent
    légèrement (aléa de la validation croisée, ordre des données). Sans tolérance, un modèle
    strictement équivalent au champion pourrait être refusé à cause de ce bruit ; avec une tolérance
@@ -212,6 +241,12 @@ code sortie: 1
 `sqlalchemy` a dû être explicitement figé à `2.0.36` dans `requirements.txt` : la dernière version
 majeure (2.1.x), installée par défaut comme dépendance transitive, retire un symbole interne
 (`FallbackAsyncAdaptedQueuePool`) dont dépend le backend SQL de MLflow 2.17.2, ce qui provoque une
-`ImportError` au démarrage. C'est un cas réel de ce que rappelle le cours : « figer les versions »
-n'est pas qu'une bonne pratique abstraite, c'est ce qui a permis ici de rendre le pipeline
-reproductible malgré une dépendance transitive cassée en amont.
+`ImportError` au démarrage.
+
+Le pipeline n'était en réalité pas reproductible tel quel : sur une installation neuve, `dvc==3.56.0`
+est incompatible avec les versions récentes de `pathspec` (1.x), qui ont retiré le symbole interne
+`_DIR_MARK` que DVC importe encore — `dvc repro` échoue alors avec une `ImportError`. C'est ce qui
+faisait échouer les cinq exécutions planifiées de `ct.yml` (code 255) avant correction. Il a fallu
+figer `pathspec==0.12.1` pour que le pipeline tourne réellement en CI. C'est un cas réel de ce que
+rappelle le cours : « figer les versions » n'est pas qu'une bonne pratique abstraite, c'est ce qui
+permet ici de rendre le pipeline reproductible malgré des dépendances transitives cassées en amont.
