@@ -132,13 +132,16 @@ $ curl -X POST http://localhost:8001/predict -H "Content-Type: application/json"
 
 **Livrable 3 — supervision (conteneur réellement arrêté puis redémarré)** :
 ```
-22:54:09 OK
-22:54:11 OK
-22:54:13 ALERTE : /health a répondu None (échec n° 1)   <- docker stop api-vins
-22:54:19 ALERTE : /health a répondu None (échec n° 2)
-22:54:21 ALERTE : /health a répondu None (échec n° 3)
-22:54:23 RÉTABLI après 3 échec(s)                        <- docker start api-vins
-22:54:23 OK
+22:33:34 OK
+22:33:44 OK
+22:33:54 OK
+22:34:08 ALERTE : /health a répondu None (échec n° 1)   <- docker stop api-vins (à 22:34:00)
+22:34:22 ALERTE : /health a répondu None (échec n° 2)
+22:34:32 RÉTABLI après 2 échec(s)                        <- docker start api-vins (à 22:34:25)
+22:34:32 OK
+22:34:42 OK
+22:34:52 OK
+22:35:02 OK
 ```
 
 **Réponses aux questions**
